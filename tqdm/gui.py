@@ -1,29 +1,23 @@
-"""
-Matplotlib GUI progress bar decorator for iterators.
-
-Usage:
->>> from tqdm.gui import trange, tqdm
->>> for i in trange(10):
-...     ...
-"""
-# future division is important to divide integers and get as
-# a result precise floating numbers (instead of truncated int)
 import re
 from warnings import warn
 
-# to inherit from the tqdm class
 from .std import TqdmExperimentalWarning
 from .std import tqdm as std_tqdm
-
-# import compatibility functions and utilities
 
 __author__ = {"github.com/": ["casperdcl", "lrq3000"]}
 __all__ = ['tqdm_gui', 'tgrange', 'tqdm', 'trange']
 
 
+def _meter_text(bar):
+    """The meter of `bar` without the bar itself, for front ends that draw their own."""
+    d = bar.format_dict
+    d['bar_format'] = (d['bar_format'] or "{l_bar}<bar/>{r_bar}").replace("{bar}", "<bar/>")
+    return "".join(re.split(r'\|?<bar/>\|?', bar.format_meter(**d), maxsplit=1))
+
+
 class tqdm_gui(std_tqdm):  # pragma: no cover
-    """Experimental Matplotlib GUI version of tqdm!"""
-    # TODO: @classmethod: write() on GUI?
+    """Plots the current and the average rate: against percent when the total is known, else over
+    the last minute."""
     def __init__(self, *args, **kwargs):
         from collections import deque
 
@@ -41,22 +35,14 @@ class tqdm_gui(std_tqdm):  # pragma: no cover
         self.mpl = mpl
         self.plt = plt
 
-        # Remember if external environment uses toolbars
-        self.toolbar = self.mpl.rcParams['toolbar']
-        self.mpl.rcParams['toolbar'] = 'None'
+        self.toolbar = mpl.rcParams['toolbar']
+        mpl.rcParams['toolbar'] = 'None'
 
         self.mininterval = max(self.mininterval, 0.5)
         self.fig, ax = plt.subplots(figsize=(9, 2.2))
-        # self.fig.subplots_adjust(bottom=0.2)
-        total = self.__len__()  # avoids TypeError on None #971
-        if total is not None:
-            self.xdata = []
-            self.ydata = []
-            self.zdata = []
-        else:
-            self.xdata = deque([])
-            self.ydata = deque([])
-            self.zdata = deque([])
+        total = self.__len__()
+        series = list if total is not None else deque
+        self.xdata, self.ydata, self.zdata = series(), series(), series()
         self.line1, = ax.plot(self.xdata, self.ydata, color='b')
         self.line2, = ax.plot(self.xdata, self.zdata, color='k')
         ax.set_ylim(0, 0.001)
@@ -65,22 +51,18 @@ class tqdm_gui(std_tqdm):  # pragma: no cover
             ax.set_xlabel("percent")
             self.fig.legend((self.line1, self.line2), ("cur", "est"),
                             loc='center right')
-            # progress bar
             self.hspan = plt.axhspan(0, 0.001, xmin=0, xmax=0, color=colour)
         else:
-            # ax.set_xlim(-60, 0)
             ax.set_xlim(0, 60)
             ax.invert_xaxis()
             ax.set_xlabel("seconds")
             ax.legend(("cur", "est"), loc='lower left')
         ax.grid()
-        # ax.set_xlabel('seconds')
         ax.set_ylabel((self.unit if self.unit else "it") + "/s")
         if self.unit_scale:
             plt.ticklabel_format(style='sci', axis='y', scilimits=(0, 0))
             ax.yaxis.get_offset_text().set_x(-0.15)
 
-        # Remember if external environment is interactive
         self.wasion = plt.isinteractive()
         plt.ion()
         self.ax = ax
@@ -94,9 +76,7 @@ class tqdm_gui(std_tqdm):  # pragma: no cover
         with self.get_lock():
             self._instances.remove(self)
 
-        # Restore toolbars
         self.mpl.rcParams['toolbar'] = self.toolbar
-        # Return to non-interactive mode
         if not self.wasion:
             self.plt.ioff()
         if self.leave:
@@ -111,34 +91,19 @@ class tqdm_gui(std_tqdm):  # pragma: no cover
         n = self.n
         cur_t = self._time()
         elapsed = cur_t - self.start_t
-        delta_it = n - self.last_print_n
-        delta_t = cur_t - self.last_print_t
-
-        # Inline due to multiple calls
         total = self.total
-        xdata = self.xdata
-        ydata = self.ydata
-        zdata = self.zdata
+        xdata, ydata, zdata = self.xdata, self.ydata, self.zdata
         ax = self.ax
-        line1 = self.line1
-        line2 = self.line2
-        hspan = getattr(self, 'hspan', None)
-        # instantaneous rate
-        y = delta_it / delta_t
-        # overall rate
+
+        y = (n - self.last_print_n) / (cur_t - self.last_print_t)
         z = n / elapsed
-        # update line data
         xdata.append(n * 100.0 / total if total else cur_t)
         ydata.append(y)
         zdata.append(z)
 
-        # Discard old values
-        # xmin, xmax = ax.get_xlim()
-        # if (not total) and elapsed > xmin * 1.1:
-        if (not total) and elapsed > 66:
-            xdata.popleft()
-            ydata.popleft()
-            zdata.popleft()
+        if not total and elapsed > 66:
+            for data in (xdata, ydata, zdata):
+                data.popleft()
 
         ymin, ymax = ax.get_ylim()
         if y > ymax or z > ymax:
@@ -147,33 +112,24 @@ class tqdm_gui(std_tqdm):  # pragma: no cover
             ax.figure.canvas.draw()
 
         if total:
-            line1.set_data(xdata, ydata)
-            line2.set_data(xdata, zdata)
+            x = xdata
+            hspan = getattr(self, 'hspan', None)
             if hspan:
                 hspan.set_xy((0, ymin))
                 hspan.set_height(ymax - ymin)
                 hspan.set_width(n / total)
         else:
-            t_ago = [cur_t - i for i in xdata]
-            line1.set_data(t_ago, ydata)
-            line2.set_data(t_ago, zdata)
+            x = [cur_t - i for i in xdata]
+        self.line1.set_data(x, ydata)
+        self.line2.set_data(x, zdata)
 
-        d = self.format_dict
-        # remove {bar}
-        d['bar_format'] = (d['bar_format'] or "{l_bar}<bar/>{r_bar}").replace(
-            "{bar}", "<bar/>")
-        msg = self.format_meter(**d)
-        if '<bar/>' in msg:
-            msg = "".join(re.split(r'\|?<bar/>\|?', msg, maxsplit=1))
-        ax.set_title(msg, fontname="DejaVu Sans Mono", fontsize=11)
+        ax.set_title(_meter_text(self), fontname="DejaVu Sans Mono", fontsize=11)
         self.plt.pause(1e-9)
 
 
 def tgrange(*args, **kwargs):
-    """Shortcut for `tqdm.gui.tqdm(range(*args), **kwargs)`."""
     return tqdm_gui(range(*args), **kwargs)
 
 
-# Aliases
 tqdm = tqdm_gui
 trange = tgrange

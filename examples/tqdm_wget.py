@@ -19,7 +19,6 @@ Options:
 -o FILE, --output FILE  : string, optional
     The local file path in which to save the url [default: /dev/null].
 """
-
 from os import devnull
 from urllib import request as urllib
 
@@ -29,31 +28,11 @@ from tqdm.auto import tqdm
 
 
 def my_hook(t):
-    """Wraps tqdm instance.
-
-    Don't forget to close() or __exit__()
-    the tqdm instance once you're done with it (easiest using `with` syntax).
-
-    Example
-    -------
-
-    >>> with tqdm(...) as t:
-    ...     reporthook = my_hook(t)
-    ...     urllib.urlretrieve(..., reporthook=reporthook)
-
-    """
+    """Returns a urlretrieve `reporthook(b, bsize, tsize)` (blocks so far, block size, total size)
+    that updates the bar `t`; a `tsize` of None or -1 leaves the total as it is."""
     last_b = [0]
 
     def update_to(b=1, bsize=1, tsize=None):
-        """
-        b  : int, optional
-            Number of blocks transferred so far [default: 1].
-        bsize  : int, optional
-            Size of each block (in tqdm units) [default: 1].
-        tsize  : int, optional
-            Total size (in tqdm units). If [default: None] or -1,
-            remains unchanged.
-        """
         if tsize not in (None, -1):
             t.total = tsize
         displayed = t.update((b - last_b[0]) * bsize)
@@ -64,26 +43,11 @@ def my_hook(t):
 
 
 class TqdmUpTo(tqdm):  # pylint: disable=inconsistent-mro
-    """Alternative Class-based version of the above.
-
-    Provides `update_to(n)` which uses `tqdm.update(delta_n)`.
-
-    Inspired by [twine#242](https://github.com/pypa/twine/pull/242),
-    [here](https://github.com/pypa/twine/commit/42e55e06).
-    """
-
+    """The same as a class: `update_to` is the reporthook."""
     def update_to(self, b=1, bsize=1, tsize=None):
-        """
-        b  : int, optional
-            Number of blocks transferred so far [default: 1].
-        bsize  : int, optional
-            Size of each block (in tqdm units) [default: 1].
-        tsize  : int, optional
-            Total size (in tqdm units). If [default: None] remains unchanged.
-        """
         if tsize is not None:
             self.total = tsize
-        return self.update(b * bsize - self.n)  # also sets self.n = b * bsize
+        return self.update(b * bsize - self.n)
 
 
 opts = docopt(__doc__)
@@ -91,17 +55,13 @@ opts = docopt(__doc__)
 eg_link = opts['--url']
 eg_file = eg_link.replace('/', ' ').split()[-1]
 eg_out = opts['--output'].replace("/dev/null", devnull)
-# with tqdm(unit='B', unit_scale=True, unit_divisor=1024, miniters=1,
-#           desc=eg_file) as t:  # all optional kwargs
-#     urllib.urlretrieve(eg_link, filename=eg_out,
-#                        reporthook=my_hook(t), data=None)
 with TqdmUpTo(unit='B', unit_scale=True, unit_divisor=1024, miniters=1,
-              desc=eg_file) as t:  # all optional kwargs
+              desc=eg_file) as t:
     urllib.urlretrieve(  # nosec
         eg_link, filename=eg_out, reporthook=t.update_to, data=None)
     t.total = t.n
 
-# Even simpler progress by wrapping the output file's `write()`
+# simpler: wrap the output file's `write()`
 response = urllib.urlopen(eg_link)  # nosec
 with tqdm.wrapattr(open(eg_out, "wb"), "write",
                    miniters=1, desc=eg_file,

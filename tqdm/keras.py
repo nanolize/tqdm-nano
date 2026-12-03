@@ -15,9 +15,12 @@ __all__ = ['TqdmCallback']
 
 
 class TqdmCallback(keras.callbacks.Callback):
-    """Keras callback for epoch and batch progress."""
+    """`verbose`: 0 epoch bar only, 1 one batch bar reused for every epoch, 2 a batch bar kept per
+    epoch. `data_size` and `batch_size` give the batches when keras does not."""
     @staticmethod
     def bar2callback(bar, pop=None, delta=(lambda logs: 1)):
+        """Returns `callback(_, logs)`: advances `bar` by `delta(logs)` and shows `logs` without
+        the keys in `pop` as postfix."""
         def callback(_, logs=None):
             n = delta(logs)
             if logs:
@@ -32,38 +35,23 @@ class TqdmCallback(keras.callbacks.Callback):
 
     def __init__(self, epochs=None, data_size=None, batch_size=None, verbose=1,
                  tqdm_class=tqdm_auto, **tqdm_kwargs):
-        """
-        Parameters
-        ----------
-        epochs  : int, optional
-        data_size  : int, optional
-            Number of training pairs.
-        batch_size  : int, optional
-            Number of training pairs per batch.
-        verbose  : int
-            0: epoch, 1: batch (transient), 2: batch. [default: 1].
-            Will be set to `0` unless both `data_size` and `batch_size`
-            are given.
-        tqdm_class  : optional
-            `tqdm` class to use for bars [default: `tqdm.auto.tqdm`].
-        tqdm_kwargs  : optional
-            Any other arguments used for all bars.
-        """
         if tqdm_kwargs:
             tqdm_class = partial(tqdm_class, **tqdm_kwargs)
         self.tqdm_class = tqdm_class
         self.epoch_bar = tqdm_class(total=epochs, unit='epoch')
         self.on_epoch_end = self.bar2callback(self.epoch_bar)
+        self.batches = None
         if data_size and batch_size:
-            self.batches = batches = (data_size + batch_size - 1) // batch_size
-        else:
-            self.batches = batches = None
+            self.batches = (data_size + batch_size - 1) // batch_size
         self.verbose = verbose
         if verbose == 1:
-            self.batch_bar = tqdm_class(total=batches, unit='batch', leave=False)
-            self.on_batch_end = self.bar2callback(
-                self.batch_bar, pop=['batch', 'size'],
-                delta=lambda logs: logs.get('size', 1))
+            self._batch_bar(total=self.batches, unit='batch', leave=False)
+
+    def _batch_bar(self, **kwargs):
+        self.batch_bar = self.tqdm_class(**kwargs)
+        self.on_batch_end = self.bar2callback(
+            self.batch_bar, pop=['batch', 'size'],
+            delta=lambda logs: logs.get('size', 1))
 
     def on_train_begin(self, *_, **__):
         params = self.params.get
@@ -79,17 +67,13 @@ class TqdmCallback(keras.callbacks.Callback):
             params = self.params.get
             total = params('samples', params(
                 'nb_sample', params('steps', None))) or self.batches
+            unit_scale = 1 / (params('batch_size', 1) or 1)
             if self.verbose == 2:
                 if hasattr(self, 'batch_bar'):
                     self.batch_bar.close()
-                self.batch_bar = self.tqdm_class(
-                    total=total, unit='batch', leave=True,
-                    unit_scale=1 / (params('batch_size', 1) or 1))
-                self.on_batch_end = self.bar2callback(
-                    self.batch_bar, pop=['batch', 'size'],
-                    delta=lambda logs: logs.get('size', 1))
+                self._batch_bar(total=total, unit='batch', leave=True, unit_scale=unit_scale)
             elif self.verbose == 1:
-                self.batch_bar.unit_scale = 1 / (params('batch_size', 1) or 1)
+                self.batch_bar.unit_scale = unit_scale
                 self.batch_bar.reset(total=total)
             else:
                 raise KeyError('Unknown verbosity')
@@ -100,7 +84,7 @@ class TqdmCallback(keras.callbacks.Callback):
         self.epoch_bar.close()
 
     def display(self):
-        """Displays in the current cell in Notebooks."""
+        """Shows the bars' widgets in the current notebook cell."""
         container = getattr(self.epoch_bar, 'container', None)
         if container is None:
             return

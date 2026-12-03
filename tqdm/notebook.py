@@ -1,28 +1,17 @@
-"""
-IPython/Jupyter Notebook progress bar decorator for iterators.
-Includes a default `range` iterator printing to `stderr`.
-
-Usage:
->>> from tqdm.notebook import trange, tqdm
->>> for i in trange(10):
-...     ...
-"""
-# import compatibility functions and utilities
 import re
 import sys
 from html import escape
 from weakref import proxy
 
-# to inherit from the tqdm class
 from .std import tqdm as std_tqdm
 
 if True:  # pragma: no cover
-    # import IPython/Jupyter base widget and display utilities
+    # IPY: the IPython generation whose widgets were found: 4 (ipywidgets), 3, 2 or 0 (none)
     IPY = 0
-    try:  # IPython 4.x
-        import ipywidgets  # noqa: F401, pylint: disable=unused-import
+    try:
+        import ipywidgets  # noqa: F401
         IPY = 4
-    except ImportError:  # IPython 3.x / 2.x
+    except ImportError:
         IPY = 32
         import warnings
         with warnings.catch_warnings():
@@ -35,7 +24,7 @@ if True:  # pragma: no cover
             else:
                 ipywidgets = IPython.html.widgets
 
-    try:  # IPython 4.x / 3.x
+    try:
         if IPY == 32:
             from IPython.html.widgets import HTML
             from IPython.html.widgets import FloatProgress as IProgress
@@ -46,7 +35,7 @@ if True:  # pragma: no cover
             from ipywidgets import FloatProgress as IProgress
             from ipywidgets import HBox
     except ImportError:
-        try:  # IPython 2.x
+        try:
             from IPython.html.widgets import HTML
             from IPython.html.widgets import ContainerWidget as HBox
             from IPython.html.widgets import FloatProgressWidget as IProgress
@@ -57,7 +46,7 @@ if True:  # pragma: no cover
             HBox = object
 
     try:
-        from IPython.display import display  # , clear_output
+        from IPython.display import display
     except ImportError:
         pass
 
@@ -69,7 +58,7 @@ WARN_NOIPYW = ("IProgress not found. Please update jupyter and ipywidgets."
 
 
 class TqdmHBox(HBox):
-    """`ipywidgets.HBox` with a pretty representation"""
+    """Container whose repr is the text meter of its bar (`pbar`)."""
     def _json_(self, pretty=None):
         pbar = getattr(self, 'pbar', None)
         if pbar is None:
@@ -90,27 +79,14 @@ class TqdmHBox(HBox):
 
 
 class tqdm_notebook(std_tqdm):
-    """
-    Experimental IPython/Jupyter Notebook widget using tqdm!
-    """
     @staticmethod
     def status_printer(_, total=None, desc=None, ncols=None):
-        """
-        Manage the printing of an IPython/Jupyter Notebook progress bar widget.
-        """
-        # Fallback to text bar if there's no total
-        # DEPRECATED: replaced with an 'info' style bar
-        # if not total:
-        #    return super(tqdm_notebook, tqdm_notebook).status_printer(file)
-
-        # fp = file
-
-        # Prepare IPython progress bar
-        if IProgress is None:  # #187 #451 #558 #872
+        """Returns the container widget: description, progress bar, statistics."""
+        if IProgress is None:
             raise ImportError(WARN_NOIPYW)
         if total:
             pbar = IProgress(min=0, max=total)
-        else:  # No total? Show info style bar with no progress tqdm status
+        else:  # unknown total: a full bar in the info style
             pbar = IProgress(min=0, max=1)
             pbar.value = 1
             pbar.bar_style = 'info'
@@ -122,12 +98,10 @@ class tqdm_notebook(std_tqdm):
         if desc:
             ltext.value = desc
         container = TqdmHBox(children=[ltext, pbar, rtext])
-        # Prepare layout
-        if ncols is not None:  # use default style of ipywidgets
-            # ncols could be 100, "100px", "100%"
-            ncols = str(ncols)  # ipywidgets only accepts string
+        if ncols is not None:
+            ncols = str(ncols)
             try:
-                if int(ncols) > 0:  # isnumeric and positive
+                if int(ncols) > 0:
                     ncols += 'px'
             except ValueError:
                 pass
@@ -135,22 +109,12 @@ class tqdm_notebook(std_tqdm):
             container.layout.width = ncols
             container.layout.display = 'inline-flex'
             container.layout.flex_flow = 'row wrap'
-
         return container
 
     def display(self, msg=None, pos=None,
-                # additional signals
                 close=False, bar_style=None, check_delay=True):
-        # Note: contrary to native tqdm, msg='' does NOT clear bar
-        # goal is to keep all infos if error happens so user knows
-        # at which iteration the loop failed.
-
-        # Clear previous output (really necessary?)
-        # clear_output(wait=1)
-
         if not msg and not close:
             d = self.format_dict
-            # remove {bar}
             d['bar_format'] = (d['bar_format'] or "{l_bar}<bar/>{r_bar}").replace(
                 "{bar}", "<bar/>")
             msg = self.format_meter(**d)
@@ -159,28 +123,20 @@ class tqdm_notebook(std_tqdm):
         pbar.value = self.n
 
         if msg:
-            msg = msg.replace(' ', '\u2007')  # fix html space padding
-            # html escape special characters (like '&')
+            msg = msg.replace(' ', ' ')  # figure space: html collapses plain ones
             if '<bar/>' in msg:
                 left, right = map(escape, re.split(r'\|?<bar/>\|?', msg, maxsplit=1))
             else:
                 left, right = '', escape(msg)
-
-            # Update description
             ltext.value = left
-            # never clear the bar (signal: msg='')
             if right:
                 rtext.value = right
 
-        # Change bar style
-        if bar_style:
-            # Hack-ish way to avoid the danger bar_style being overridden by
-            # success because the bar gets closed after the error...
-            if pbar.bar_style != 'danger' or bar_style != 'success':
-                pbar.bar_style = bar_style
+        # an error stays shown: no success after danger, no hiding
+        if bar_style and (pbar.bar_style != 'danger' or bar_style != 'success'):
+            pbar.bar_style = bar_style
 
-        # Special signal to close the bar
-        if close and pbar.bar_style != 'danger':  # hide only if no error
+        if close and pbar.bar_style != 'danger':
             try:
                 self.container.close()
             except AttributeError:
@@ -202,23 +158,11 @@ class tqdm_notebook(std_tqdm):
             self.container.children[-2].style.bar_color = bar_color
 
     def __init__(self, *args, **kwargs):
-        """
-        Supports the usual `tqdm.tqdm` parameters as well as those listed below.
-
-        Parameters
-        ----------
-        display  : Whether to call `display(self.container)` immediately
-            [default: True].
-        """
         kwargs = kwargs.copy()
-        # Setup default output
-        file_kwarg = kwargs.get('file', sys.stderr)
-        if file_kwarg is sys.stderr or file_kwarg is None:
-            kwargs['file'] = sys.stdout  # avoid the red block in IPython
-
-        # Initialize parent class + avoid printing by using gui=True
+        file = kwargs.get('file', sys.stderr)
+        if file is sys.stderr or file is None:
+            kwargs['file'] = sys.stdout  # stderr shows as a red block in IPython
         kwargs['gui'] = True
-        # convert disable = None to False
         kwargs['disable'] = bool(kwargs.get('disable', False))
         colour = kwargs.pop('colour', None)
         display_here = kwargs.pop('display', True)
@@ -227,10 +171,8 @@ class tqdm_notebook(std_tqdm):
             self.disp = lambda *_, **__: None
             return
 
-        # Get bar width
         self.ncols = '100%' if self.dynamic_ncols else kwargs.get("ncols", None)
 
-        # Replace with IPython progress bar display (with correct total)
         unit_scale = 1 if self.unit_scale is True else self.unit_scale or 1
         total = self.total * unit_scale if self.total else self.total
         self.container = self.status_printer(self.fp, total, self.desc, self.ncols)
@@ -242,76 +184,51 @@ class tqdm_notebook(std_tqdm):
         self.disp = self.display
         self.colour = colour
 
-        # Print initial bar state
         if not self.disable:
             self.display(check_delay=False)
 
     def __iter__(self):
         try:
-            it = super().__iter__()
-            yield from it
-        # NB: except ... [ as ...] breaks IPython async KeyboardInterrupt
+            yield from super().__iter__()
         except:  # NOQA
             self.disp(bar_style='danger')
             raise
-        # NB: don't `finally: close()`
-        # since this could be a shared bar which the user will `reset()`
 
     def update(self, n=1):
         try:
             return super().update(n=n)
-        # NB: except ... [ as ...] breaks IPython async KeyboardInterrupt
         except:  # NOQA
-            # cannot catch KeyboardInterrupt when using manual tqdm
-            # as the interrupt will most likely happen on another statement
             self.disp(bar_style='danger')
             raise
-        # NB: don't `finally: close()`
-        # since this could be a shared bar which the user will `reset()`
 
     def close(self):
         if self.disable:
             return
         super().close()
-        # Try to detect if there was an error or KeyboardInterrupt
-        # in manual mode: if n < total, things probably got wrong
         if self.total and self.n < self.total:
             self.disp(bar_style='danger', check_delay=False)
+        elif self.leave:
+            self.disp(bar_style='success', check_delay=False)
         else:
-            if self.leave:
-                self.disp(bar_style='success', check_delay=False)
-            else:
-                self.disp(close=True, check_delay=False)
+            self.disp(close=True, check_delay=False)
 
     def clear(self, *_, **__):
         pass
 
     def reset(self, total=None):
-        """
-        Resets to 0 iterations for repeated use.
-
-        Consider combining with `leave=True`.
-
-        Parameters
-        ----------
-        total  : int or float, optional. Total to use for the new bar.
-        """
-        if self.disable:
-            return super().reset(total=total)
-        _, pbar, _ = self.container.children
-        pbar.bar_style = ''
-        if total is not None:
-            pbar.max = total
-            if not self.total and self.ncols is None:  # no longer unknown total
-                pbar.layout.width = None  # reset width
+        if not self.disable:
+            _, pbar, _ = self.container.children
+            pbar.bar_style = ''
+            if total is not None:
+                pbar.max = total
+                if not self.total and self.ncols is None:  # the total was unknown
+                    pbar.layout.width = None
         return super().reset(total=total)
 
 
 def tnrange(*args, **kwargs):
-    """Shortcut for `tqdm.notebook.tqdm(range(*args), **kwargs)`."""
     return tqdm_notebook(range(*args), **kwargs)
 
 
-# Aliases
 tqdm = tqdm_notebook
 trange = tnrange

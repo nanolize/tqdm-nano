@@ -46,19 +46,16 @@ from tqdm import trange
 for i in trange(int(1e8), miniters=4500000, mininterval=0.1, smoothing=0):
     pass
 """
-
 import re
 from time import sleep
 from timeit import timeit
 
-# Simple demo
 from tqdm import trange
 
 for _ in trange(16, leave=True):
     sleep(0.1)
 
-# Profiling/overhead tests
-stmts = filter(None, re.split(r'\n\s*#.*?\n', __doc__))
-for s in stmts:
+# times each snippet of the module docstring
+for s in filter(None, re.split(r'\n\s*#.*?\n', __doc__)):
     print(s.replace('import tqdm\n', ''))
     print(timeit(stmt=s, number=1), 'seconds')

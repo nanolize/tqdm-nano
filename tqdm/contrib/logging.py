@@ -1,12 +1,9 @@
-"""
-Helper functionality for interoperability with stdlib `logging`.
-"""
 import logging
 import sys
 from contextlib import contextmanager
 
 try:
-    from typing import Iterator, List, Optional, Type  # noqa: F401, pylint: disable=unused-import
+    from typing import Iterator, List, Optional, Type  # noqa: F401
 except ImportError:
     pass
 
@@ -23,8 +20,7 @@ class _TqdmLoggingHandler(logging.StreamHandler):
 
     def emit(self, record):
         try:
-            msg = self.format(record)
-            self.tqdm_class.write(msg, file=self.stream)
+            self.tqdm_class.write(self.format(record), file=self.stream)
             self.flush()
         except (KeyboardInterrupt, SystemExit):
             raise
@@ -38,9 +34,7 @@ def _is_console_logging_handler(handler):
 
 
 def _get_first_found_console_logging_handler(handlers):
-    for handler in handlers:
-        if _is_console_logging_handler(handler):
-            return handler
+    return next(filter(_is_console_logging_handler, handlers), None)
 
 
 @contextmanager
@@ -49,34 +43,8 @@ def logging_redirect_tqdm(
     tqdm_class=std_tqdm  # type: Type[std_tqdm]
 ):
     # type: (...) -> Iterator[None]
-    """
-    Context manager redirecting console logging to `tqdm.write()`, leaving
-    other logging handlers (e.g. log files) unaffected.
-
-    Parameters
-    ----------
-    loggers  : list, optional
-      Which handlers to redirect (default: [logging.root]).
-    tqdm_class  : optional
-
-    Example
-    -------
-    ```python
-    import logging
-    from tqdm import trange
-    from tqdm.contrib.logging import logging_redirect_tqdm
-
-    LOG = logging.getLogger(__name__)
-
-    if __name__ == '__main__':
-        logging.basicConfig(level=logging.INFO)
-        with logging_redirect_tqdm():
-            for i in trange(9):
-                if i == 4:
-                    LOG.info("console logging redirected to `tqdm.write()`")
-        # logging restored
-    ```
-    """
+    """While active, the console handlers of `loggers` (default: the root logger) are replaced by
+    one that writes through `tqdm_class.write`, with the first one's formatter, stream and filters."""
     if loggers is None:
         loggers = [logging.root]
     original_handlers_list = [logger.handlers for logger in loggers]
@@ -106,20 +74,7 @@ def tqdm_logging_redirect(
     **kwargs
 ):
     # type: (...) -> Iterator[None]
-    """
-    Convenience shortcut for:
-    ```python
-    with tqdm_class(*args, **tqdm_kwargs) as pbar:
-        with logging_redirect_tqdm(loggers=loggers, tqdm_class=tqdm_class):
-            yield pbar
-    ```
-
-    Parameters
-    ----------
-    tqdm_class  : optional, (default: tqdm.std.tqdm).
-    loggers  : optional, list.
-    **tqdm_kwargs  : passed to `tqdm_class`.
-    """
+    """A bar of `tqdm_class(*args, **kwargs)` with logging redirected (`loggers`) while it is open."""
     tqdm_kwargs = kwargs.copy()
     loggers = tqdm_kwargs.pop('loggers', None)
     tqdm_class = tqdm_kwargs.pop('tqdm_class', std_tqdm)

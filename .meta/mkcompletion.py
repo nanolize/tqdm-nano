@@ -1,6 +1,4 @@
-"""
-Auto-generate tqdm/completion.sh from docstrings.
-"""
+"""Writes tqdm/completion.sh from the options the docstrings document."""
 import re
 import sys
 from pathlib import Path
@@ -14,16 +12,10 @@ RE_OPT_INPUT = re.compile(r'(\w+)  : (?:str|int|float|chr|dict|tuple)', flags=re
 
 
 def doc2opt(doc, user_input=True):
-    """
-    doc  : str, document to parse
-    user_input  : bool, optional.
-      [default: True] for only options requiring user input
-    """
-    RE = RE_OPT_INPUT if user_input else RE_OPT
-    return ('--' + i for i in RE.findall(doc))
+    """The options `doc` documents, with `user_input` only those that take a value."""
+    return ('--' + i for i in (RE_OPT_INPUT if user_input else RE_OPT).findall(doc))
 
 
-# CLI options
 options = {'-h', '--help', '-v', '--version'}
 options_input = set()
 for doc in (tqdm.tqdm.__doc__, tqdm.cli.CLI_EXTRA_DOC):
@@ -31,7 +23,7 @@ for doc in (tqdm.tqdm.__doc__, tqdm.cli.CLI_EXTRA_DOC):
     options_input.update(doc2opt(doc, user_input=True))
 options.difference_update('--' + i for i in ('name',) + tqdm.cli.UNSUPPORTED_OPTS)
 options_input &= options
-options_input -= {"--log"}  # manually dealt with
+options_input -= {"--log"}  # completed with its levels below
 completion = """\
 #!/usr/bin/env bash
 _tqdm(){{

@@ -1,27 +1,18 @@
-"""
-Automatically choose between `tqdm.notebook` and `tqdm.std`.
-
-Usage:
->>> from tqdm.autonotebook import trange, tqdm
->>> for i in trange(10):
-...     ...
-"""
 import os
 import sys
 from warnings import warn
 
 try:
     if 'ipykernel.zmqshell' in sys.modules:
+        # qtconsole and spyder are consoles
         if any(i == 'QT_API' or i.startswith('SPYDER') for i in os.environ):
-            raise ImportError("console")  # jupyter-qtconsole/spyder
+            raise ImportError("console")
         ipy = sys.modules['IPython'].get_ipython().__class__.__name__.lower()
         if 'qt' in ipy or 'spyder' in ipy:
-            raise ImportError("console")  # older jupyter-qtconsole/spyder
-        # jupyter-notebook/jupyterlab/vscode/binder/colab
-    elif 'IPython.utils._process_emscripten' in sys.modules:
-        pass  # jupyterlite (pyodide)/jupyterlite-xeus
-    else:
-        raise ImportError("console")  # ipython/jupyter-console
+            raise ImportError("console")
+    elif 'IPython.utils._process_emscripten' not in sys.modules:  # not jupyterlite either
+        raise ImportError("console")
+
     from .notebook import WARN_NOIPYW, IProgress
     if IProgress is None:
         from .std import TqdmWarning

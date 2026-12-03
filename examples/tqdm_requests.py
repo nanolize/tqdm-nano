@@ -13,7 +13,6 @@ Options:
 -o FILE, --output FILE  : string, optional
     The local file path in which to save the url [default: /dev/null].
 """
-
 from os import devnull
 
 import requests
@@ -27,23 +26,25 @@ eg_link = opts['--url']
 eg_file = eg_link.replace('/', ' ').split()[-1]
 eg_out = opts['--output'].replace("/dev/null", devnull)
 
-response = requests.get(eg_link, stream=True)
-with open(eg_out, "wb") as fout:
-    with tqdm(
-        # all optional kwargs
+
+def fetch():
+    """Returns the streamed response and the keyword arguments of its bar."""
+    response = requests.get(eg_link, stream=True)
+    return response, dict(
         unit='B', unit_scale=True, unit_divisor=1024, miniters=1,
-        desc=eg_file, total=int(response.headers.get('content-length', 0))
-    ) as pbar:
+        desc=eg_file, total=int(response.headers.get('content-length', 0)))
+
+
+# manual updates
+response, bar_kwargs = fetch()
+with open(eg_out, "wb") as fout:
+    with tqdm(**bar_kwargs) as pbar:
         for chunk in response.iter_content(chunk_size=4096):
             fout.write(chunk)
             pbar.update(len(chunk))
 
-# Even simpler progress by wrapping the output file's `write()`
-response = requests.get(eg_link, stream=True)
-with tqdm.wrapattr(
-    open(eg_out, "wb"), "write",
-    unit='B', unit_scale=True, unit_divisor=1024, miniters=1,
-    desc=eg_file, total=int(response.headers.get('content-length', 0))
-) as fout:
+# simpler: wrap the output file's `write()`
+response, bar_kwargs = fetch()
+with tqdm.wrapattr(open(eg_out, "wb"), "write", **bar_kwargs) as fout:
     for chunk in response.iter_content(chunk_size=4096):
         fout.write(chunk)

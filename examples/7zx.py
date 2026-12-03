@@ -32,7 +32,9 @@ __licence__ = "MPLv2.0"
 __version__ = "0.2.2"
 __license__ = __licence__
 
-RE_SCN = re.compile(r"([0-9]+)\s+([0-9]+)\s+(.*)$", flags=re.M)
+RE_SCN = re.compile(r"([0-9]+)\s+([0-9]+)\s+(.*)$", flags=re.M)  # size, compressed size, name
+NOISE = ("7-Zip ", "p7zip Version ", "Everything is Ok", "Folders: ",
+         "Files: ", "Size: ", "Compressed: ")
 
 
 def main():
@@ -44,27 +46,20 @@ def main():
     log = logging.getLogger(__name__)
     log.debug(args)
 
-    # Get compressed sizes
-    zips = {}
+    zips = {}  # archive name -> {member name: size}
     for fn in args.zipfiles:
         info = subprocess.check_output(["7z", "l", fn]).strip()  # nosec
-        finfo = RE_SCN.findall(info)  # size|compressed|name
-
-        # builtin test: last line should be total sizes
+        finfo = RE_SCN.findall(info)
         log.debug(finfo)
+        # the last line of the listing holds 7z's own totals
         totals = map(int, finfo[-1][:2])
-        # log.debug(totals)
-        for s in range(2):  # size|compressed totals
-            totals_s = sum(map(int, (inf[s] for inf in finfo[:-1])))
+        for s in range(2):
+            totals_s = sum(int(inf[s]) for inf in finfo[:-1])
             if totals_s != totals[s]:
                 log.warn("%s: individual total %d != 7z total %d",
                          fn, totals_s, totals[s])
-        fcomp = {n: int(c if args.compressed else u) for (u, c, n) in finfo[:-1]}
-        # log.debug(fcomp)
-        # zips  : {'zipname' : {'filename' : int(size)}}
-        zips[fn] = fcomp
+        zips[fn] = {n: int(c if args.compressed else u) for u, c, n in finfo[:-1]}
 
-    # Extract
     cmd7zx = ["7z", "x", "-bd"]
     if args.yes:
         cmd7zx += ["-y"]
@@ -74,44 +69,33 @@ def main():
         for fn, fcomp in zips.items():
             md, sd = pty.openpty()
             ex = subprocess.Popen(  # nosec
-                cmd7zx + [fn],
-                bufsize=1,
-                stdout=md,  # subprocess.PIPE,
-                stderr=subprocess.STDOUT)
+                cmd7zx + [fn], bufsize=1, stdout=md, stderr=subprocess.STDOUT)
             os.close(sd)
-            with open(md, buffering=1) as m:
-                with tqdm(total=sum(fcomp.values()), disable=len(zips) < 2,
-                          leave=False, unit="B", unit_scale=True) as t:
-                    if not hasattr(t, "start_t"):  # disabled
-                        t.start_t = tall._time()
-                    while True:
-                        try:
-                            l_raw = m.readline()
-                        except OSError:
-                            break
-                        ln = l_raw.strip()
-                        if ln.startswith("Extracting"):
-                            exname = ln[len("Extracting"):].lstrip()
-                            s = fcomp.get(exname, 0)  # 0 is likely folders
-                            t.update(s)
-                            tall.update(s)
-                        elif ln:
-                            if not any(
-                                    ln.startswith(i)
-                                    for i in ("7-Zip ", "p7zip Version ",
-                                              "Everything is Ok", "Folders: ",
-                                              "Files: ", "Size: ", "Compressed: ")):
-                                if ln.startswith("Processing archive: "):
-                                    if not args.silent:
-                                        t.write(t.format_interval(
-                                            t.start_t - tall.start_t) + ' ' +
-                                            ln.replace("Processing archive: ", ""))
-                                else:
-                                    t.write(ln)
+            with open(md, buffering=1) as m, tqdm(
+                    total=sum(fcomp.values()), disable=len(zips) < 2,
+                    leave=False, unit="B", unit_scale=True) as t:
+                if not hasattr(t, "start_t"):  # disabled
+                    t.start_t = tall._time()
+                while True:
+                    try:
+                        ln = m.readline().strip()
+                    except OSError:
+                        break
+                    if ln.startswith("Extracting"):
+                        s = fcomp.get(ln[len("Extracting"):].lstrip(), 0)  # folders: 0
+                        t.update(s)
+                        tall.update(s)
+                    elif ln and not ln.startswith(NOISE):
+                        if not ln.startswith("Processing archive: "):
+                            t.write(ln)
+                        elif not args.silent:
+                            t.write(t.format_interval(t.start_t - tall.start_t) + ' '
+                                    + ln.replace("Processing archive: ", ""))
             ex.wait()
 
 
 main.__doc__ = __doc__
+
 
 if __name__ == "__main__":
     main()

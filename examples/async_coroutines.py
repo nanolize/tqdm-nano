@@ -1,17 +1,14 @@
-"""Asynchronous examples using `asyncio`, `async` and `await`."""
 import asyncio
 
 from tqdm.asyncio import tqdm, trange
 
 
 def count(start=0, step=1):
+    """Counts on from the value it is sent."""
     i = start
     while True:
         new_start = yield i
-        if new_start is None:
-            i += step
-        else:
-            i = new_start
+        i = i + step if new_start is None else new_start
 
 
 async def main():
@@ -26,7 +23,7 @@ async def main():
             elif row < 0:
                 assert row == -9
                 break
-    # should be ~1sec rather than ~50s due to async scheduling
+    # the sleeps overlap: about 1s in all
     for i in tqdm.as_completed([asyncio.sleep(0.01 * i)
                                 for i in range(100, 0, -1)], desc="as_completed"):
         await i

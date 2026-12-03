@@ -19,16 +19,14 @@ def progresser(n, auto_position=True, write_safe=False, blocking=True, progress=
                     lock_args=None if blocking else (False,),
                     position=None if auto_position else n):
         sleep(interval)
-    # NB: may not clear instances with higher `position` upon completion
-    # since this worker may not know about other bars #796
-    if write_safe:  # we think we know about other bars
-        if n == 6:
-            tqdm.write("n == 6 completed")
+    # only safe when this worker knows about the other bars
+    if write_safe and n == 6:
+        tqdm.write("n == 6 completed")
     return n + 1
 
 
 if __name__ == '__main__':
-    freeze_support()  # for Windows support
+    freeze_support()  # for Windows
     L = list(range(NUM_SUBITERS))[::-1]
 
     print("Simple thread mapping")

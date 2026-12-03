@@ -1,13 +1,3 @@
-"""
-Sends updates to a Discord bot.
-
-Usage:
->>> from tqdm.contrib.discord import tqdm, trange
->>> for i in trange(10, token='{token}', channel_id='{channel_id}'):
-...     ...
-
-![screenshot](https://tqdm.github.io/img/screenshot-discord.png)
-"""
 from warnings import warn
 
 from requests import Session
@@ -24,28 +14,33 @@ __all__ = ['DiscordIO', 'tqdm_discord', 'tdrange', 'tqdm', 'trange']
 
 
 class DiscordIO(MonoWorker):
-    """Non-blocking file-like IO using a Discord Bot."""
+    """File-like that keeps one bot message in a channel and edits it in the background."""
     API = 'https://discord.com/api/v10'
     UA = f"tqdm (https://tqdm.github.io, {__version__}) {default_user_agent()}"
 
     def __init__(self, token, channel_id):
-        """Creates a new message in the given `channel_id`."""
         super().__init__()
         self.token = token
         self.channel_id = channel_id
         self.session = Session()
         self.text = self.__class__.__name__
-        self.message_id  # pylint: disable=pointless-statement
+        self.message_id  # posts the message
+
+    def _request(self, message_id=None, **kwargs):
+        url = f'{self.API}/channels/{self.channel_id}/messages'
+        if message_id is not None:
+            url += f'/{message_id}'
+        return url, dict(
+            headers={'Authorization': f'Bot {self.token}', 'User-Agent': self.UA}, **kwargs)
 
     @property
     def message_id(self):
+        """Posted on first use; None, and tried again next time, when that fails."""
         if hasattr(self, '_message_id'):
-            return self._message_id  # pylint: disable=access-member-before-definition
+            return self._message_id
         try:
-            req = self.session.post(
-                f'{self.API}/channels/{self.channel_id}/messages',
-                headers={'Authorization': f'Bot {self.token}', 'User-Agent': self.UA},
-                json={'content': f"`{self.text}`"})
+            url, kwargs = self._request(json={'content': f"`{self.text}`"})
+            req = self.session.post(url, **kwargs)
             res = req.json()
             req.raise_for_status()
         except Exception as e:
@@ -59,66 +54,34 @@ class DiscordIO(MonoWorker):
             return self._message_id
 
     def write(self, s):
-        """Replaces internal `message_id`'s text with `s`."""
         if not s:
             s = "..."
         s = s.replace('\r', '').strip()
         if s == self.text:
-            return  # avoid duplicate message Bot error
+            return  # the API rejects an unchanged message
         message_id = self.message_id
         if message_id is None:
             return
         self.text = s
         try:
-            future = self.submit(
-                self.session.patch,
-                f'{self.API}/channels/{self.channel_id}/messages/{message_id}',
-                headers={'Authorization': f'Bot {self.token}', 'User-Agent': self.UA},
-                json={'content': f"`{self.text}`"})
+            url, kwargs = self._request(message_id, json={'content': f"`{self.text}`"})
+            return self.submit(self.session.patch, url, **kwargs)
         except Exception as e:
             tqdm_auto.write(str(e))
-        else:
-            return future
 
     def delete(self):
-        """Deletes internal `message_id`."""
         try:
-            future = self.submit(
-                self.session.delete,
-                f'{self.API}/channels/{self.channel_id}/messages/{self.message_id}',
-                headers={'Authorization': f'Bot {self.token}', 'User-Agent': self.UA})
+            url, kwargs = self._request(self.message_id)
+            return self.submit(self.session.delete, url, **kwargs)
         except Exception as e:
             tqdm_auto.write(str(e))
-        else:
-            return future
 
 
 class tqdm_discord(tqdm_auto):  # pylint: disable=inconsistent-mro
-    """
-    Standard `tqdm.auto.tqdm` but also sends updates to a Discord Bot.
-    May take a few seconds to create (`__init__`).
-
-    - create a discord bot (not public, no requirement of OAuth2 code
-      grant, only send message permissions) & invite it to a channel:
-      <https://discordpy.readthedocs.io/en/latest/discord.html>
-    - copy the bot `{token}` & `{channel_id}` and paste below
-
-    >>> from tqdm.contrib.discord import tqdm, trange
-    >>> for i in tqdm(iterable, token='{token}', channel_id='{channel_id}'):
-    ...     ...
-    """
+    """`token` and `channel_id` default to the environment's TQDM_DISCORD_TOKEN and
+    TQDM_DISCORD_CHANNEL_ID."""
     @envwrap("tqdm", "discord", is_method=True)
     def __init__(self, *args, token=None, channel_id=None, **kwargs):
-        """
-        Parameters
-        ----------
-        token  : str, required. Discord bot token
-            [default: ${TQDM_DISCORD_TOKEN}].
-        channel_id  : int, required. Discord channel ID
-            [default: ${TQDM_DISCORD_CHANNEL_ID}].
-
-        See `tqdm.auto.tqdm.__init__` for other parameters.
-        """
         if not kwargs.get('disable'):
             kwargs = kwargs.copy()
             self.dio = DiscordIO(token, channel_id)
@@ -146,10 +109,8 @@ class tqdm_discord(tqdm_auto):  # pylint: disable=inconsistent-mro
 
 
 def tdrange(*args, **kwargs):
-    """Shortcut for `tqdm.contrib.discord.tqdm(range(*args), **kwargs)`."""
     return tqdm_discord(range(*args), **kwargs)
 
 
-# Aliases
 tqdm = tqdm_discord
 trange = tdrange

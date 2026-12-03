@@ -1,3 +1,13 @@
+.. important::
+
+   This repository is a `nanolized <https://nanolize.github.io/nanolize-project-page/>`_ rewrite of `tqdm/tqdm <https://github.com/tqdm/tqdm/tree/9cf5a12b1f955468a17f0ba3c59092b23e4258ac>`_ (``9cf5a12b``).
+
+   **−39.5% rewritten tokens** (``63,962 → 38,721``) · **34 / 34 capabilities kept** (``scope=all``) · **77 / 77 frozen behavior checks pass** · **3 / 3 installation checks pass**
+
+   👉 Read `README_NANO.md <README_NANO.md>`_ for full nanolization metrics, verification evidence, differences from upstream, and known gaps, or view the `companion project page demo <https://nanolize.github.io/nanolize-project-page/results/tqdm/>`_. The original upstream README is preserved below.
+
+----
+
 |Logo|
 
 tqdm

@@ -1,6 +1,4 @@
-"""
-Auto-generate snapcraft.yaml.
-"""
+"""Writes snapcraft.yaml."""
 import sys
 from pathlib import Path
 
@@ -63,4 +61,4 @@ apps:
 
 if __name__ == "__main__":
     (Path(__file__).resolve().parent.parent / 'snapcraft.yaml').write_text(
-        snap_yml.decode('utf-8') if hasattr(snap_yml, 'decode') else snap_yml, encoding='utf-8')
+        snap_yml, encoding='utf-8')

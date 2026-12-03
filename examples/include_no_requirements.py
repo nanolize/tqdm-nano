@@ -1,8 +1,7 @@
-# How to import tqdm in any frontend without enforcing it as a dependency
+# tqdm when it is installed, else a stand-in that returns its iterable
 try:
     from tqdm.auto import tqdm
 except ImportError:
-
     def tqdm(*args, **kwargs):
         if args:
             return args[0]

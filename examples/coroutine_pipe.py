@@ -1,13 +1,10 @@
-"""
-Inserting `tqdm` as a "pipe" in a chain of coroutines.
-Not to be confused with `asyncio.coroutine`.
-"""
 from functools import wraps
 
 from tqdm.auto import tqdm
 
 
 def autonext(func):
+    """Starts the generator `func` returns, so that it can be sent to at once."""
     @wraps(func)
     def inner(*args, **kwargs):
         res = func(*args, **kwargs)
@@ -18,26 +15,10 @@ def autonext(func):
 
 @autonext
 def tqdm_pipe(target, **tqdm_kwargs):
-    """
-    Coroutine chain pipe `send()`ing to `target`.
-
-    This:
-    >>> r = receiver()
-    >>> p = producer(r)
-    >>> next(r)
-    >>> next(p)
-
-    Becomes:
-    >>> r = receiver()
-    >>> t = tqdm.pipe(r)
-    >>> p = producer(t)
-    >>> next(r)
-    >>> next(p)
-    """
+    """Passes on to `target` what it is sent, counting it on a bar."""
     with tqdm(**tqdm_kwargs) as pbar:
         while True:
-            obj = (yield)
-            target.send(obj)
+            target.send((yield))
             pbar.update()
 
 
@@ -58,8 +39,7 @@ def grep(pattern, target):
 @autonext
 def sink():
     while True:
-        line = (yield)
-        tqdm.write(line)
+        tqdm.write((yield))
 
 
 if __name__ == "__main__":

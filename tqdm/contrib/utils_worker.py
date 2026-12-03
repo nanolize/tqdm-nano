@@ -1,6 +1,3 @@
-"""
-IO/concurrency helpers for `tqdm.contrib`.
-"""
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 
@@ -11,24 +8,19 @@ __all__ = ['MonoWorker']
 
 
 class MonoWorker:
-    """
-    Supports one running task and one waiting task.
-    The waiting task is the most recent submitted (others are discarded).
-    """
+    """One worker thread; at most one task waits, and a newer one replaces it."""
     def __init__(self):
         self.pool = ThreadPoolExecutor(max_workers=1)
-        self.futures = deque([], 2)
+        self.futures = deque([], 2)  # [running, waiting]
 
     def submit(self, func, *args, **kwargs):
-        """`func(*args, **kwargs)` may replace currently waiting task."""
         futures = self.futures
         if len(futures) == futures.maxlen:
             running = futures.popleft()
             if not running.done():
-                if len(futures):  # clear waiting
-                    waiting = futures.pop()
-                    waiting.cancel()
-                futures.appendleft(running)  # re-insert running
+                if futures:
+                    futures.pop().cancel()
+                futures.appendleft(running)
         try:
             waiting = self.pool.submit(func, *args, **kwargs)
         except Exception as e:

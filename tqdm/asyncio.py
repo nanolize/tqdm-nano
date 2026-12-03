@@ -1,12 +1,3 @@
-"""
-Asynchronous progress bar decorator for iterators.
-Includes a default `range` iterator printing to `stderr`.
-
-Usage:
->>> from tqdm.asyncio import trange, tqdm
->>> async for i in trange(10):
-...     ...
-"""
 import asyncio
 from sys import version_info
 
@@ -17,9 +8,6 @@ __all__ = ['tqdm_asyncio', 'tarange', 'tqdm', 'trange']
 
 
 class tqdm_asyncio(std_tqdm):
-    """
-    Asynchronous-friendly version of tqdm.
-    """
     def __init__(self, iterable=None, *args, **kwargs):
         super().__init__(iterable, *args, **kwargs)
         self.iterable_awaitable = False
@@ -42,10 +30,9 @@ class tqdm_asyncio(std_tqdm):
 
     async def __anext__(self):
         try:
+            res = self.iterable_next()
             if self.iterable_awaitable:
-                res = await self.iterable_next()
-            else:
-                res = self.iterable_next()
+                res = await res
             self.update()
             return res
         except StopIteration:
@@ -60,24 +47,16 @@ class tqdm_asyncio(std_tqdm):
 
     @classmethod
     def as_completed(cls, fs, *, loop=None, timeout=None, total=None, **tqdm_kwargs):
-        """
-        Wrapper for `asyncio.as_completed`.
-        """
         if total is None:
             total = len(fs)
-        kwargs = {}
-        if version_info[:2] < (3, 10):
-            kwargs['loop'] = loop
+        kwargs = {'loop': loop} if version_info[:2] < (3, 10) else {}
         yield from cls(asyncio.as_completed(fs, timeout=timeout, **kwargs),
                        total=total, **tqdm_kwargs)
 
     @classmethod
     async def gather(cls, *fs, loop=None, timeout=None, total=None, return_exceptions=False,
                      **tqdm_kwargs):
-        """
-        Wrapper for `asyncio.gather`.
-        """
-        async def wrap_awaitable(i, f):
+        async def indexed(i, f):
             try:
                 return i, await f
             except Exception as e:  # noqa: BLE001
@@ -85,19 +64,15 @@ class tqdm_asyncio(std_tqdm):
                     return i, e
                 raise
 
-        ifs = [wrap_awaitable(i, f) for i, f in enumerate(fs)]
-        res = [await f for f in cls.as_completed(ifs, loop=loop, timeout=timeout,
-                                                 total=total, **tqdm_kwargs)]
-        return [i for _, i in sorted(res)]
+        res = [await f for f in cls.as_completed(
+            [indexed(i, f) for i, f in enumerate(fs)],
+            loop=loop, timeout=timeout, total=total, **tqdm_kwargs)]
+        return [r for _, r in sorted(res)]
 
 
 def tarange(*args, **kwargs):
-    """
-    A shortcut for `tqdm.asyncio.tqdm(range(*args), **kwargs)`.
-    """
     return tqdm_asyncio(range(*args), **kwargs)
 
 
-# Aliases
 tqdm = tqdm_asyncio
 trange = tarange

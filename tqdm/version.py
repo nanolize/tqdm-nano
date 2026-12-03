@@ -1,4 +1,3 @@
-"""`tqdm` version detector. Precedence: installed dist, git, 'UNKNOWN'."""
 from importlib.metadata import PackageNotFoundError, version
 
 try:

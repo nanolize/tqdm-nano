@@ -1,17 +1,3 @@
-"""
-Enables multiple commonly used features.
-
-Method resolution order:
-
-- `tqdm.autonotebook` without import warnings
-- `tqdm.asyncio`
-- `tqdm.std` base class
-
-Usage:
->>> from tqdm.auto import trange, tqdm
->>> for i in trange(10):
-...     ...
-"""
 import warnings
 
 from .std import TqdmExperimentalWarning
@@ -31,9 +17,6 @@ else:
 
 
 def trange(*args, **kwargs):
-    """
-    A shortcut for `tqdm.auto.tqdm(range(*args), **kwargs)`.
-    """
     return tqdm(range(*args), **kwargs)
 
 

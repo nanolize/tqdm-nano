@@ -1,6 +1,3 @@
-"""
-Module version for monitoring CLI pipes (`... | python -m tqdm | ...`).
-"""
 import logging
 import re
 import sys
@@ -15,109 +12,67 @@ log = logging.getLogger(__name__)
 
 
 def cast(val, typ):
+    """Converts option text `val` to the type the documentation names (`typ`, alternatives joined by ' or ')."""
     log.debug((val, typ))
+    error = TqdmTypeError(f"{val} : {typ}")
     if " or " in typ:
         for t in typ.split(" or "):
             try:
                 return cast(val, t)
             except TqdmTypeError:
                 pass
-        raise TqdmTypeError(f"{val} : {typ}")
-
-    # sys.stderr.write('\ndebug | `val:type`: `' + val + ':' + typ + '`.\n')
-    if typ == 'bool':
-        if (val == 'True') or (val == ''):
-            return True
-        if val == 'False':
-            return False
-        raise TqdmTypeError(val + ' : ' + typ)
-    if typ == 'chr':
+    elif typ == 'bool':
+        if val in ('True', 'False', ''):
+            return val != 'False'
+    elif typ == 'chr':
         if len(val) == 1:
             return val.encode()
         if re.match(r"^\\\w+$", val):
             return literal_eval(f'"{val}"').encode()
-        raise TqdmTypeError(f"{val} : {typ}")
-    if typ == 'str':
+    elif typ == 'str':
         return val
-    if typ == 'int':
+    elif typ in ('int', 'float'):
         try:
-            return int(val)
+            return (int if typ == 'int' else float)(val)
         except ValueError as exc:
-            raise TqdmTypeError(f"{val} : {typ}") from exc
-    if typ == 'float':
-        try:
-            return float(val)
-        except ValueError as exc:
-            raise TqdmTypeError(f"{val} : {typ}") from exc
-    raise TqdmTypeError(f"{val} : {typ}")
+            raise error from exc
+    raise error
 
 
 def posix_pipe(fin, fout, delim=b'\\n', buf_size=256,
                callback=lambda float: None, callback_len=True):
-    """
-    Params
-    ------
-    fin  : binary file with `read(buf_size : int)` method
-    fout  : binary file with `write` (and optionally `flush`) methods.
-    callback  : function(float), e.g.: `tqdm.update`
-    callback_len  : If (default: True) do `callback(len(buffer))`.
-      Otherwise, do `callback(data) for data in buffer.split(delim)`.
-    """
+    """Copies `fin` to `fout`; `callback` gets each chunk's length when `delim` is empty, else per
+    delimited item 1 (`callback_len`) or the item's bytes."""
     fp_write = fout.write
-
-    if not delim:
-        while True:
-            tmp = fin.read(buf_size)
-
-            # flush at EOF
-            if not tmp:
-                getattr(fout, 'flush', lambda: None)()
-                return
-
-            fp_write(tmp)
-            callback(len(tmp))
-        # return
-
     buf = b''
-    len_delim = len(delim)
-    # n = 0
     while True:
         tmp = fin.read(buf_size)
-
-        # flush at EOF
         if not tmp:
             if buf:
                 fp_write(buf)
                 if callback_len:
-                    # n += 1 + buf.count(delim)
                     callback(1 + buf.count(delim))
                 else:
-                    for i in buf.split(delim):
-                        callback(i)
+                    for item in buf.split(delim):
+                        callback(item)
             getattr(fout, 'flush', lambda: None)()
-            return  # n
-
-        while True:
-            i = tmp.find(delim)
-            if i < 0:
-                buf += tmp
-                break
+            return
+        if not delim:
+            fp_write(tmp)
+            callback(len(tmp))
+            continue
+        # a delimiter is only looked for inside one chunk
+        while (i := tmp.find(delim)) >= 0:
             fp_write(buf + tmp[:i + len(delim)])
-            # n += 1
-            callback(1 if callback_len else (buf + tmp[:i]))
+            callback(1 if callback_len else buf + tmp[:i])
             buf = b''
-            tmp = tmp[i + len_delim:]
+            tmp = tmp[i + len(delim):]
+        buf += tmp
 
 
-# ((opt, type), ... )
 RE_OPTS = re.compile(r'\n {4}(\S+)\s{2,}:\s*([^,]+)')
-# better split method assuming no positional args
 RE_SHLEX = re.compile(r'\s*(?<!\S)--?([^\s=]+)(\s+|=|$)')
-
-# TODO: add custom support for some of the following?
 UNSUPPORTED_OPTS = ('iterable', 'gui', 'out', 'file')
-
-# The 8 leading spaces are required for consistency
 CLI_EXTRA_DOC = r"""
     Extra CLI Options
     -----------------
@@ -153,77 +108,58 @@ CLI_EXTRA_DOC = r"""
 """
 
 
+class _NullOut:
+    @staticmethod
+    def write(_):
+        pass
+
+
 def main(fp=sys.stderr, argv=None):
-    """
-    Parameters (internal use only)
-    ---------
-    fp  : file-like object for tqdm
-    argv  : list (default: sys.argv[1:])
-    """
+    """Pipes stdin to stdout with a bar on `fp`; `argv` defaults to the command line's arguments."""
     if argv is None:
         argv = sys.argv[1:]
-    try:
-        log_idx = argv.index('--log')
-    except ValueError:
-        for i in argv:
-            if i.startswith('--log='):
-                logLevel = i[len('--log='):]
-                break
-        else:
-            logLevel = 'INFO'
+    if '--log' in argv:
+        log_level = argv[argv.index('--log') + 1]
     else:
-        # argv.pop(log_idx)
-        # logLevel = argv.pop(log_idx)
-        logLevel = argv[log_idx + 1]
-    logging.basicConfig(level=getattr(logging, logLevel),
+        log_level = next((i[6:] for i in argv if i.startswith('--log=')), 'INFO')
+    logging.basicConfig(level=getattr(logging, log_level),
                         format="%(levelname)s:%(module)s:%(lineno)d:%(message)s")
 
-    # py<3.13 doesn't dedent docstrings
-    d = (tqdm.__doc__ if sys.version_info < (3, 13)
-         else indent(tqdm.__doc__, "    ")) + CLI_EXTRA_DOC
-
-    opt_types = dict(RE_OPTS.findall(d))
-    # opt_types['delim'] = 'chr'
-
+    # the compiler strips docstring indentation from Python 3.13 on
+    doc = (tqdm.__doc__ if sys.version_info < (3, 13)
+           else indent(tqdm.__doc__, "    ")) + CLI_EXTRA_DOC
+    opt_types = dict(RE_OPTS.findall(doc))
     for o in UNSUPPORTED_OPTS:
         opt_types.pop(o)
-
     log.debug(sorted(opt_types.items()))
 
-    # d = RE_OPTS.sub(r'  --\1=<\1>  : \2', d)
-    split = RE_OPTS.split(d)
-    opt_types_desc = zip(split[1::3], split[2::3], split[3::3])
-    d = ''.join(('\n  --{0}  : {2}{3}' if otd[1] == 'bool' else
-                 '\n  --{0}=<{1}>  : {2}{3}').format(
-                     otd[0].replace('_', '-'), otd[0], *otd[1:])
-                for otd in opt_types_desc if otd[0] not in UNSUPPORTED_OPTS)
-
+    split = RE_OPTS.split(doc)
+    options = ''.join(
+        f"\n  --{name.replace('_', '-')}{'' if typ == 'bool' else f'=<{name}>'}  : {typ}{desc}"
+        for name, typ, desc in zip(split[1::3], split[2::3], split[3::3])
+        if name not in UNSUPPORTED_OPTS)
     help_short = "Usage:\n  tqdm [--help | options]\n"
-    d = help_short + """
+    if '-v' in argv or '--version' in argv:
+        sys.stdout.write(__version__ + '\n')
+        sys.exit(0)
+    elif '-h' in argv or '--help' in argv:
+        sys.stdout.write(help_short + """
 Options:
   -h, --help     Print this help and exit.
   -v, --version  Print version and exit.
-""" + d.strip('\n') + '\n'
-
-    # opts = docopt(d, version=__version__)
-    if any(v in argv for v in ('-v', '--version')):
-        sys.stdout.write(__version__ + '\n')
-        sys.exit(0)
-    elif any(v in argv for v in ('-h', '--help')):
-        sys.stdout.write(d + '\n')
+""" + options.strip('\n') + '\n\n')
         sys.exit(0)
     elif argv and argv[0][:2] != '--':
         sys.stderr.write(f"Error:Unknown argument:{argv[0]}\n{help_short}")
 
     argv = RE_SHLEX.split(' '.join(["tqdm"] + argv))
     opts = dict(zip(argv[1::3], argv[3::3]))
-
     log.debug(opts)
     opts.pop('log', True)
 
     tqdm_args = {'file': fp}
     try:
-        for (o, v) in opts.items():
+        for o, v in opts.items():
             o = o.replace('-', '_')
             try:
                 tqdm_args[o] = cast(v, opt_types[o])
@@ -238,87 +174,69 @@ Options:
             raise TqdmKeyError("Can only have one of --bytes --update --update_to")
     except Exception:
         fp.write("\nError:\n" + help_short)
-        stdin, stdout_write = sys.stdin, sys.stdout.write
-        for i in stdin:
-            stdout_write(i)
+        for line in sys.stdin:
+            sys.stdout.write(line)
         raise
+
+    buf_size = tqdm_args.pop('buf_size', 256)
+    delim = tqdm_args.pop('delim', b'\\n')
+    tee = tqdm_args.pop('tee', False)
+    manpath = tqdm_args.pop('manpath', None)
+    comppath = tqdm_args.pop('comppath', None)
+    if tqdm_args.pop('null', False):
+        stdout = _NullOut
     else:
-        buf_size = tqdm_args.pop('buf_size', 256)
-        delim = tqdm_args.pop('delim', b'\\n')
-        tee = tqdm_args.pop('tee', False)
-        manpath = tqdm_args.pop('manpath', None)
-        comppath = tqdm_args.pop('comppath', None)
-        if tqdm_args.pop('null', False):
-            class stdout:
-                @staticmethod
-                def write(_):
-                    pass
-        else:
-            stdout = sys.stdout
-            stdout = getattr(stdout, 'buffer', stdout)
-        stdin = getattr(sys.stdin, 'buffer', sys.stdin)
-        if manpath or comppath:
-            try:  # py<3.9
-                import importlib_resources as resources
-            except ImportError:
-                from importlib import resources
-            from pathlib import Path
+        stdout = getattr(sys.stdout, 'buffer', sys.stdout)
+    stdin = getattr(sys.stdin, 'buffer', sys.stdin)
 
-            def cp(name, dst):
-                """copy resource `name` to `dst`"""
-                fi = resources.files('tqdm') / name
-                dst.write_bytes(fi.read_bytes())
+    if manpath or comppath:
+        try:  # py<3.9
+            import importlib_resources as resources
+        except ImportError:
+            from importlib import resources
+        from pathlib import Path
+
+        for dirname, name, target in ((manpath, 'tqdm.1', 'tqdm.1'),
+                                      (comppath, 'completion.sh', 'tqdm_completion.sh')):
+            if dirname is not None:
+                dst = Path(dirname) / target
+                dst.write_bytes((resources.files('tqdm') / name).read_bytes())
                 log.info("written:%s", dst)
-            if manpath is not None:
-                cp('tqdm.1', Path(manpath) / 'tqdm.1')
-            if comppath is not None:
-                cp('completion.sh', Path(comppath) / 'tqdm_completion.sh')
-            sys.exit(0)
-        if tee:
-            stdout_write = stdout.write
-            fp_write = getattr(fp, 'buffer', fp).write
+        sys.exit(0)
 
-            class stdout:  # pylint: disable=function-redefined
-                @staticmethod
-                def write(x):
-                    with tqdm.external_write_mode(file=fp):
-                        fp_write(x)
-                    stdout_write(x)
-        if delim_per_char:
-            tqdm_args.setdefault('unit', 'B')
-            tqdm_args.setdefault('unit_scale', True)
-            tqdm_args.setdefault('unit_divisor', 1024)
-            log.debug(tqdm_args)
-            with tqdm(**tqdm_args) as t:
-                posix_pipe(stdin, stdout, '', buf_size, t.update)
-        elif delim == b'\\n':
-            log.debug(tqdm_args)
-            write = stdout.write
-            if update or update_to:
-                with tqdm(**tqdm_args) as t:
-                    if update:
-                        def callback(i):
-                            t.update(literal_eval(i.decode()))
-                    else:  # update_to
-                        def callback(i):
-                            t.update(literal_eval(i.decode()) - t.n)
-                    for i in stdin:
-                        write(i)
-                        callback(i)
-            else:
-                for i in tqdm(stdin, **tqdm_args):
-                    write(i)
+    if tee:
+        stdout_write = stdout.write
+        fp_write = getattr(fp, 'buffer', fp).write
+
+        class stdout:  # pylint: disable=function-redefined
+            @staticmethod
+            def write(x):
+                with tqdm.external_write_mode(file=fp):
+                    fp_write(x)
+                stdout_write(x)
+
+    by_line = delim == b'\\n'  # the default: stdin is read line by line
+    numeric = update or update_to
+    if delim_per_char:
+        tqdm_args.setdefault('unit', 'B')
+        tqdm_args.setdefault('unit_scale', True)
+        tqdm_args.setdefault('unit_divisor', 1024)
+        by_line, delim = False, ''
+    log.debug(tqdm_args)
+    if by_line and not numeric:
+        for line in tqdm(stdin, **tqdm_args):
+            stdout.write(line)
+        return
+    with tqdm(**tqdm_args) as t:
+        if numeric:
+            def callback(item):
+                num = literal_eval(item.decode())
+                t.update(num - t.n if update_to else num)
         else:
-            log.debug(tqdm_args)
-            with tqdm(**tqdm_args) as t:
-                callback_len = False
-                if update:
-                    def callback(i):
-                        t.update(literal_eval(i.decode()))
-                elif update_to:
-                    def callback(i):
-                        t.update(literal_eval(i.decode()) - t.n)
-                else:
-                    callback = t.update
-                    callback_len = True
-                posix_pipe(stdin, stdout, delim, buf_size, callback, callback_len)
+            callback = t.update
+        if by_line:
+            for line in stdin:
+                stdout.write(line)
+                callback(line)
+        else:
+            posix_pipe(stdin, stdout, delim, buf_size, callback, not numeric)

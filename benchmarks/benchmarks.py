@@ -1,10 +1,8 @@
-# Write the benchmarking functions here.
-# See "Writing benchmarks" in the asv docs for more information.
 from functools import partial
 
 
 class Comparison:
-    """Running time of wrapped empty loops"""
+    """CPU seconds an empty loop of `length` items takes under each wrapper."""
     def __init__(self, length):
         try:
             from time import process_time
@@ -18,8 +16,7 @@ class Comparison:
         pbar = cls(self.iterable)
         t0 = self.time()
         all(pbar)  # pylint: disable=pointless-statement
-        t1 = self.time()
-        return t1 - t0
+        return self.time() - t0
 
     def run_by_name(self, method):
         return getattr(self, method.replace("-", "_"))()
@@ -43,17 +40,12 @@ class Comparison:
                 self.iterable = iterable
 
             def __iter__(self):
-                iterable = self.iterable
-                with alive_bar(len(iterable)) as bar:
-                    for i in iterable:
+                with alive_bar(len(self.iterable)) as bar:
+                    for i in self.iterable:
                         yield i
                         bar()
 
         return self.run(wrapper)
-
-    # def progressbar(self):
-    #     from progressbar.progressbar import ProgressBar
-    #     return self.run(ProgressBar())
 
     def progressbar2(self):
         from progressbar import progressbar
@@ -64,26 +56,17 @@ class Comparison:
         return self.run(track)
 
 
-# thorough test against no-progress
+def _track(comparison, name, params):
+    def track(method):
+        return comparison.run_by_name(method)
+    track.params = params
+    track.param_names = [name]
+    track.unit = "Seconds (lower is better)"
+    return track
+
+
 slow = Comparison(6e6)
-
-
-def track_tqdm(method):
-    return slow.run_by_name(method)
-
-
-track_tqdm.params = ["tqdm", "tqdm-optimised", "no-progress"]
-track_tqdm.param_names = ["method"]
-track_tqdm.unit = "Seconds (lower is better)"
-
-# quick test against alternatives
+track_tqdm = _track(slow, "method", ["tqdm", "tqdm-optimised", "no-progress"])
 fast = Comparison(1e5)
-
-
-def track_alternatives(library):
-    return fast.run_by_name(library)
-
-
-track_alternatives.params = ["rich", "progressbar2", "alive-progress", "tqdm"]
-track_alternatives.param_names = ["library"]
-track_alternatives.unit = "Seconds (lower is better)"
+track_alternatives = _track(
+    fast, "library", ["rich", "progressbar2", "alive-progress", "tqdm"])

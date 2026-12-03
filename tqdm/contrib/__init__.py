@@ -1,8 +1,3 @@
-"""
-Thin wrappers around common functions.
-
-Subpackages contain potentially unstable extensions.
-"""
 from warnings import warn
 
 from ..auto import tqdm as tqdm_auto
@@ -14,8 +9,7 @@ __all__ = ['tenumerate', 'tzip', 'tmap']
 
 
 class DummyTqdmFile(ObjectWrapper):
-    """Dummy file-like that will write to tqdm"""
-
+    """File-like that passes complete lines to `tqdm.write` and buffers the unfinished one."""
     def __init__(self, wrapped):
         super().__init__(wrapped)
         self._buf = []
@@ -41,20 +35,13 @@ class DummyTqdmFile(ObjectWrapper):
 
 
 def builtin_iterable(func):
-    """Returns `func`"""
     warn("This function has no effect, and will be removed in tqdm==5.0.0",
          TqdmDeprecationWarning, stacklevel=2)
     return func
 
 
 def tenumerate(iterable, start=0, total=None, tqdm_class=tqdm_auto, **tqdm_kwargs):
-    """
-    Equivalent of `numpy.ndenumerate` or builtin `enumerate`.
-
-    Parameters
-    ----------
-    tqdm_class  : [default: tqdm.auto.tqdm].
-    """
+    """`enumerate` with a bar; a numpy array is walked as `numpy.ndenumerate` does (`start` unused)."""
     try:
         import numpy as np
     except ImportError:
@@ -67,25 +54,12 @@ def tenumerate(iterable, start=0, total=None, tqdm_class=tqdm_auto, **tqdm_kwarg
 
 
 def tzip(iter1, *iter2plus, **tqdm_kwargs):
-    """
-    Equivalent of builtin `zip`.
-
-    Parameters
-    ----------
-    tqdm_class  : [default: tqdm.auto.tqdm].
-    """
+    """`zip` with a bar over `iter1`; `tqdm_class` may be among the keyword arguments."""
     kwargs = tqdm_kwargs.copy()
     tqdm_class = kwargs.pop("tqdm_class", tqdm_auto)
     yield from zip(tqdm_class(iter1, **kwargs), *iter2plus)
 
 
 def tmap(function, *sequences, **tqdm_kwargs):
-    """
-    Equivalent of builtin `map`.
-
-    Parameters
-    ----------
-    tqdm_class  : [default: tqdm.auto.tqdm].
-    """
     for i in tzip(*sequences, **tqdm_kwargs):
         yield function(*i)
