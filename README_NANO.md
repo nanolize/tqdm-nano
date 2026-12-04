@@ -9,11 +9,11 @@
 [![Rewritten Tokens](https://img.shields.io/badge/rewritten_tokens-%E2%88%9239.5%25-76B900?style=flat&labelColor=050607)](#2-size--scope-breakdown)
 [![Behavior Checks](https://img.shields.io/badge/behavior_checks-77%2F77_pass-76B900?style=flat&labelColor=050607)](#3-verification--benchmarks)
 [![License](https://img.shields.io/badge/license-MPL--2.0_AND_MIT-4C7614?style=flat&labelColor=050607)](LICENCE)
-[![Companion Demo](https://img.shields.io/badge/demo-project_page-76B900?style=flat&labelColor=050607)](https://nanolize.github.io/nanolize-project-page/results/tqdm/)
+[![Verification Demo](https://img.shields.io/badge/demo-verification_report-76B900?style=flat&labelColor=050607)](https://nanolize.github.io/nanolize-project-page/results/tqdm/)
 
 A [*nanolize*](https://nanolize.github.io/nanolize-project-page/) rewrite of [`tqdm/tqdm`](https://github.com/tqdm/tqdm/tree/9cf5a12b1f955468a17f0ba3c59092b23e4258ac) at commit `9cf5a12b` — **39.5% fewer rewritten tokens** (`63,962 → 38,721`, `−27.7%` code lines), keeping all **34 / 34 capabilities** (`scope=all`) and passing all **77 / 77 frozen behavior checks** (`1,011` test cases) and **3 / 3 installation checks**.
 
-> The original upstream README is preserved in [`README.rst`](README.rst). To inspect the exact rewrite diff against the upstream snapshot, run `git diff HEAD~1 HEAD`.
+> The original upstream README is preserved in [`README.rst`](README.rst). To inspect the exact rewrite diff against the upstream snapshot, run `git diff de0f550d 5177102d` (the upstream snapshot and the rewrite, the first two commits of this repository).
 
 ---
 
@@ -34,7 +34,7 @@ A [*nanolize*](https://nanolize.github.io/nanolize-project-page/) rewrite of [`t
 | **Performance Criteria** | Not measured (`performance=off`) |
 | **Run Status** | `completed_with_gaps` (see [Section 4](#4-verification-scope--known-gaps)) |
 | **Harness & Agent** | *nanolize* (`main@e79de5dd`, v0.8.0) · Claude Fable 5.2 (`effort=high`, `scope=all`, `unattended=on`, `pair=on`, `parallel=on`, `untested=rewrite`) · `2026-12-02` |
-| **Companion Project Demo** | [nanolize.github.io/nanolize-project-page/results/tqdm/](https://nanolize.github.io/nanolize-project-page/results/tqdm/) *(showcases a companion core-only run with speed benchmarks)* |
+| **Interactive Demo** | [nanolize.github.io/nanolize-project-page/results/tqdm/](https://nanolize.github.io/nanolize-project-page/results/tqdm/) |
 
 ---
 
@@ -60,9 +60,9 @@ Measured across source and configuration files (excluding tests; tiktoken `cl100
 | **Installation checks** | **3 / 3 pass** | Package builds, installs, imports `tqdm`, and exposes the `tqdm` CLI |
 | **Performance criteria** | Not measured | `performance=off` for the 2026-12-02 benchmark batch |
 
-### 3.2 Companion Demo Reference
+### 3.2 Project-Page Demo Reference
 
-- The interactive project-page demo at [nanolize.github.io/nanolize-project-page/results/tqdm/](https://nanolize.github.io/nanolize-project-page/results/tqdm/) evaluates a companion core-only run (`25 / 25` checks, `−28.6%` core tokens, `6 / 6` byte-identical frames, `0.99×`–`1.30×` speed). This repository archives the full-scope (`scope=all`) `2026-12-02` run (`77 / 77` checks, `−39.5%` tokens).
+- The interactive project-page demo at [nanolize.github.io/nanolize-project-page/results/tqdm/](https://nanolize.github.io/nanolize-project-page/results/tqdm/) evaluates the code of this repository, the full-scope (`scope=all`) `2026-12-02` run (`77 / 77` checks, `−39.5%` tokens), against commit `9cf5a12b`: `6 / 6` byte-identical frames and `0.99×`–`1.02×` speed.
 
 ---
 
@@ -132,7 +132,7 @@ python -m pytest tests
 - **Rewritten full package**: `40` functional source files rewritten cleanly (`5,535 → 4,002` lines, `−27.7%`; `63,962 → 38,721` tokens, `−39.5%`) across core, CLI, notebook, GUI, asyncio, and `contrib/` integrations.
 - **Non-functional repo files trimmed**: `.github/`, `.pre-commit-config.yaml`, `.prospector.yml`, `.zenodo.json`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `DEMO.ipynb`, `Makefile`, `environment.yml`, and `logo.png` were removed during nanolization.
 - **Preserved documentation**: Upstream [`README.rst`](README.rst) is kept at the repository root (also required by `pyproject.toml`) with a top notice linking here, and [`LICENCE`](LICENCE) is preserved verbatim.
-- **Inspecting exact changes**: Commit 1 (`HEAD~1`) is the unmodified upstream snapshot at `9cf5a12b`; Commit 2 (`HEAD`) applies the nanolized rewrite and documentation.
+- **Inspecting exact changes**: Commit 1 (`de0f550d`) is the unmodified upstream snapshot at `9cf5a12b`; Commit 2 (`5177102d`) applies the nanolized rewrite and documentation. Later commits change this document only.
 
 ---
 
